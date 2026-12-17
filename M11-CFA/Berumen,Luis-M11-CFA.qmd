@@ -1,0 +1,163 @@
+---
+title: "M11-CFA Study Note: CFA with lavaan in R"
+author: "Luis Berumen"
+date: today
+format:
+  html:
+    toc: true
+    number-sections: true
+    embed-resources: true
+execute:
+  warning: false
+  message: false
+editor: visual
+output-file: index.html
+---
+
+## Data and purpose
+
+I used the [UCLA CFA seminar](https://stats.oarc.ucla.edu/r/seminars/rcfa/) to compare ways of measuring statistics and computer anxiety. The SAQ questions are ordered ratings. I follow the seminar’s maximum likelihood approach for comparison; an ordinal sensitivity check would be appropriate before making substantive decisions.
+
+```{r}
+path <- "SAQ.sav"
+if(!file.exists(path)){
+ dest <- tempfile(fileext=".sav")
+ for(host in c("stats.oarc.ucla.edu","stats.idre.ucla.edu")){
+  url <- paste0("https://",host,"/wp-content/uploads/2018/05/SAQ.sav")
+  ok <- try(download.file(url,dest,mode="wb",quiet=TRUE),silent=TRUE)
+  if(isTRUE(ok==0) && file.size(dest)>1000){path <- dest;break}
+ }
+}
+if(!file.exists(path)) stop("Save the UCLA data file beside this QMD, then render again.")
+dat <- as.data.frame(lapply(haven::read_sav(path),as.numeric))
+names(dat) <- tolower(names(dat))
+dat <- dat[sprintf("q%02d",1:8)]
+dim(dat);str(dat);head(dat);summary(dat);colSums(is.na(dat))
+round(cov(dat,use="pairwise.complete.obs"),3)
+round(cor(dat,use="pairwise.complete.obs"),3)
+```
+
+Q03 is about enjoying standard deviations, so it can move in the opposite direction from distress. Q02 concerns how others judge the respondent. Its pattern differs from most statistics items. I check signs against wording before changing the scale.
+
+```{r}
+if(!requireNamespace("lavaan",quietly=TRUE)) stop("Install lavaan in the R console: install.packages('lavaan')")
+library(lavaan)
+fit_table <- function(fits) {
+ z <- t(vapply(fits,function(f)as.numeric(fitMeasures(f,
+ c("chisq","df","pvalue","cfi","tli","rmsea","rmsea.ci.lower","rmsea.ci.upper","srmr"))),numeric(9)))
+ colnames(z) <- c("Chi-square","df","p","CFI","TLI","RMSEA","Low","High","SRMR")
+ knitr::kable(z,digits=3)
+}
+est <- function(f,ops=c("=~","~",":=")){
+ p <- parameterEstimates(f,standardized=TRUE)
+ p[p$op %in% ops,c("lhs","op","rhs","est","se","pvalue","std.all")]
+}
+```
+
+## Identification and scaling
+
+```{r}
+marker <- cfa("f =~ q03 + q04 + q05",data=dat)
+unit <- cfa("f =~ NA*q03 + q04 + q05
+             f ~~ 1*f",data=dat)
+summary(marker,standardized=TRUE,fit.measures=TRUE)
+summary(unit,standardized=TRUE)
+lavInspect(marker,"free")
+max(abs(fitted(marker)$cov-fitted(unit)$cov))
+```
+
+The first model fixes the first loading to 1 and estimates the factor variance. The second frees the first loading and sets the factor variance to 1. The scale changes, but the implied covariances should agree within rounding. With three indicators I have six unique moments, two free loadings, three residual variances and one factor variance. There are no spare moments for testing fit.
+
+## One factor versus two
+
+```{r}
+eight <- cfa("f =~ q01+q02+q03+q04+q05+q06+q07+q08",data=dat,std.lv=TRUE)
+seven <- cfa("f =~ q01+q03+q04+q05+q06+q07+q08",data=dat,std.lv=TRUE)
+independent <- cfa("Stats =~ q01+q03+q04+q05+q08
+ Computer =~ a*q06+a*q07
+ Stats ~~ 0*Computer",data=dat,std.lv=TRUE)
+two <- cfa("Stats =~ q01+q03+q04+q05+q08
+ Computer =~ q06+q07",data=dat,std.lv=TRUE)
+higher <- cfa("Stats =~ q01+q03+q04+q05+q08
+ Computer =~ q06+q07
+ General =~ 1*Stats+1*Computer
+ General ~~ General",data=dat)
+models <- list(All8=eight,Same7=seven,Independent=independent,
+ Correlated=two,Higher=higher)
+fit_table(models)
+```
+
+```{r}
+for(i in names(models)){
+ f <- models[[i]]
+ cat(i,"converged:",lavInspect(f,"converged"),"admissible:",lavInspect(f,"post.check"),"\n")
+ print(est(f,"=~"))
+ print(round(diag(lavInspect(f,"theta")),3))
+ print(round(lavInspect(f,"cor.lv"),3))
+}
+```
+
+I removed Q02 only in the seven-item comparison to follow UCLA. The equal loadings identify the isolated two-item computer factor. The correlated solution allows those loadings to differ. Those models differ in two respects, so I would not attribute all improvement to freeing the correlation. The higher-order model fixes both second-order loadings to one because two first-order factors alone do not identify an unrestricted hierarchy.
+
+## Practice questions
+
+**1. What is the difference between exploratory factor analysis and confirmatory factor analysis?**
+
+EFA explores the pattern of loadings. In CFA I specify which items measure each factor before testing the model.
+
+**2. What are the observed indicators and latent factors in the SAQ-8 example?**
+
+Q01–Q08 are the observed responses. In the split model, Q01, Q03, Q04, Q05 and Q08 measure statistics anxiety and Q06–Q07 measure computer anxiety.
+
+**3. What do factor loadings represent?**
+
+A loading gives the expected change in the item per unit of its factor. The standardized loading uses standard deviations, so I can compare strengths across items.
+
+**4. What do residual variances represent?**
+
+Variation left in an item after accounting for its factor, including item-specific content and measurement error.
+
+**5. How many unique variances and covariances are available for a model with three observed indicators?**
+
+Three variances and three distinct covariances give six unique values.
+
+**6. What is the difference between a fixed parameter and a free parameter?**
+
+I set a fixed parameter in advance. The estimation procedure finds a free parameter from the data.
+
+**7. Why is a model with negative degrees of freedom under-identified?**
+
+More unknown quantities than independent sample moments leave no unique solution without additional restrictions.
+
+**8. Why does fixing one loading and setting residual covariances to zero help identify a model?**
+
+The loading supplies a unit. Zero covariances reduce the number of unknowns and require common variation to pass through the factor. A nonnegative count alone does not guarantee identification.
+
+**9. What is the difference between a just-identified model and an over-identified model?**
+
+The first has zero degrees of freedom and can reproduce the observed moments. The second has positive degrees of freedom and testable restrictions.
+
+**10. How should chi-square, CFI, TLI, and RMSEA be interpreted?**
+
+Chi-square tests exact fit and is sensitive to sample size. CFI and TLI compare improvement over independence, with TLI accounting for complexity. Higher is better. Lower RMSEA indicates less approximate error per degree of freedom. I consider its interval, SRMR and the residual pattern together.
+
+**11. What is the difference between correlated and uncorrelated factors?**
+
+An uncorrelated model fixes the covariance at zero. The correlated model estimates it. Here the estimated correlation is `r round(lavInspect(two,"cor.lv")[1,2],2)`.
+
+**12. What does a second-order factor represent?**
+
+A broader construct that explains common variation among the first-order factors, rather than loading directly on the items.
+
+**13. Which model appears most theoretically and statistically appropriate based on the results?**
+
+I favor the correlated model for interpretation. Its CFI is `r round(fitMeasures(two,"cfi"),3)` versus `r round(fitMeasures(independent,"cfi"),3)` for independent factors. The two topics are distinguishable but related. A similar fit for the hierarchy cannot prove a general factor exists. I would check for improper residual variances before using any scores.
+
+**14. What additional information would you want before making a final decision about the measurement model?**
+
+I’d want additional computer items, a separate validation sample, category counts and evidence that dropping Q02 does not erase a meaningful social aspect of anxiety.
+
+# Appendix
+
+- **GitHub Repository:** <https://github.com/Brahhmen55/IBM6500->
+- **Published GitHub Pages Report:** <https://brahhmen55.github.io/IBM6500-/M11-CFA/>

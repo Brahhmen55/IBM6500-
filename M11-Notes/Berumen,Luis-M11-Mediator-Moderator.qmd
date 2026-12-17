@@ -1,0 +1,56 @@
+---
+title: "Mediators/Moderators"
+author: "Luis Berumen"
+date: today
+format:
+  html:
+    toc: true
+    number-sections: false
+    embed-resources: true
+    code-overflow: wrap
+    toc-depth: 3
+    code-fold: true
+editor: visual
+output-file: index.html
+---
+
+## How I tell them apart
+
+If I want to know **who benefits more from training**, I’m asking about moderation. If I want to know **why training might help**, I’m asking about mediation. Baron and Kenny (1986) explain why that difference changes how I set up an analysis.
+
+| Question | Moderator | Mediator |
+|:-----------------------|:-----------------------|:-----------------------|
+| What does it describe? | When the strength or direction of a relationship changes. | A proposed step between a cause and an outcome. |
+| What would I test? | An interaction between the predictor and the moderator. | An indirect path from the predictor through the mediator to the outcome. |
+| What would I look for? | Different slopes across groups or conditions. | A change in the mediator associated with the predictor, followed by a change in the outcome associated with the mediator. |
+
+## Moderation: Does training work differently by role?
+
+For our CVRx proposal, I worked on the Salesforce Adoption Index. Suppose we wanted to compare how training relates to adoption for sales reps and managers. I’d first make sure the index measured comparable tasks for both roles.
+
+I’d include training, role and their interaction in the same model. The interaction tells me whether the relationship between training and adoption differs by role. One group could have a higher average score even if both groups benefit equally from training. That difference alone wouldn’t show moderation.
+
+## Mediation: Why might training help?
+
+Training could help reps see how Salesforce makes follow-ups easier. If they see that benefit, they may be more likely to document customer interactions. In this example, perceived usefulness is the proposed mediator.
+
+Baron and Kenny’s approach asks me to check three relationships:
+
+1.  Does training predict perceived usefulness?
+2.  Does training predict adoption before I account for perceived usefulness?
+3.  Does perceived usefulness predict adoption when I include training in the model?
+
+I’d compare the training coefficient in the second and third models. In the authors’ framework, a smaller but remaining direct relationship is consistent with partial mediation. If the direct relationship disappears, the pattern is consistent with full mediation. I’d also estimate the indirect effect by multiplying the training-to-usefulness coefficient by the usefulness-to-adoption coefficient.
+
+## What I’d check before drawing a conclusion
+
+I’d record training dates, measure usefulness afterward and look at adoption in the following month. If I measured everything at once, I couldn’t tell whether usefulness encouraged adoption or reps who already used Salesforce found it more useful. Prior experience could also affect both. These examples describe how I’d test the ideas, not results from CVRx.
+
+## Reference
+
+Baron, R. M., & Kenny, D. A. (1986). The moderator–mediator variable distinction in social psychological research: Conceptual, strategic, and statistical considerations. *Journal of Personality and Social Psychology, 51*(6), 1173–1182. <https://doi.org/10.1037/0022-3514.51.6.1173>
+
+# Appendix
+
+- **GitHub Repository:** <https://github.com/Brahhmen55/IBM6500->
+- **Published GitHub Pages Report:** <https://brahhmen55.github.io/IBM6500-/M11-Notes/>
