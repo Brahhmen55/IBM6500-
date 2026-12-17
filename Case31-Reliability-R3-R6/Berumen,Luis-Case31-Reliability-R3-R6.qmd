@@ -1,0 +1,198 @@
+---
+title: "IC-Case 31: Reliability & factor analysis for R3 & R6"
+author: "Luis Berumen"
+date: today
+format:
+  html:
+    toc: true
+    number-sections: false
+    embed-resources: true
+    code-overflow: wrap
+    toc-depth: 3
+    code-fold: true
+editor: visual
+output-file: index.html
+---
+
+## Which questions belong in a single score?
+
+I would average the four employee ratings for R3 and keep the four operations ratings separate for R6. The employee items consistently measure the same idea. For operations, a member's view of promptness tells me little about how they rated confidentiality or whether services met their needs.
+
+The Case 31 analysis key lists several measures for R6. For this reliability assignment, I used only the four agreement items identified in the handout. I left statement frequency, accuracy, yes/no responses and the overall rating out of both scales.
+
+## Data and item checks
+
+```{r}
+path <- "Case 31 Data_efcu_4.sav"
+if (!file.exists(path)) path <- file.path(Sys.getenv("USERPROFILE"), "Downloads", path)
+if (!file.exists(path)) stop("Place Case 31 Data_efcu_4.sav beside this QMD.")
+raw <- haven::read_sav(path)
+names(raw) <- tolower(names(raw))
+staff <- paste0("q",3:6)
+ops <- paste0("q",31:34)
+items <- c(staff,ops)
+d <- as.data.frame(lapply(raw[items],as.numeric))
+d[] <- lapply(d,function(x) replace(x,!x %in% 1:5,NA))
+x <- na.omit(d)
+labels <- c("Courtesy","Helpfulness","Professionalism","Availability",
+            "Confidentiality","Promptness","Meeting needs","Loan simplicity")
+tab <- function(z) knitr::kable(z,digits=3,row.names=FALSE)
+```
+
+```{r}
+#| label: tbl-items
+#| tbl-cap: "Item coding and descriptive statistics"
+tab(data.frame(Scale=rep(c("R3","R6"),each=4),Question=items,Item=labels,
+ Missing=colSums(is.na(d)),Mean=colMeans(x),SD=sapply(x,sd)))
+```
+
+All eight items in @tbl-items use the same direction: 1 means strongly disagree and 5 means strongly agree. I kept complete cases across the eight items (`r nrow(x)` of `r nrow(d)`). No item needed reverse coding. I used Pearson correlations as an approximation for these five-point ratings.
+
+## Convergent validity: Do the items within each scale belong together?
+
+### Correlations and suitability for factor analysis
+
+```{r}
+sets <- list(Staff=x[staff],Operations=x[ops],Combined=x)
+for(n in names(sets)){
+ z <- sets[[n]]
+ cat(n,"\n")
+ print(round(cor(z),3))
+}
+```
+
+```{r}
+#| label: tbl-checks
+#| tbl-cap: "Sampling adequacy and Bartlett's test of sphericity"
+tab(do.call(rbind,lapply(names(sets), function(n){
+ z <- sets[[n]]
+ b <- psych::cortest.bartlett(cor(z),n=nrow(z))
+ data.frame(Scale=n,KMO=psych::KMO(cor(z))$MSA,
+            Chi_square=b$chisq,df=b$df,p=format.pval(b$p.value,eps=.001))
+})))
+```
+
+The employee items look more suitable for factor analysis than the operations items (KMO .775 versus .496, @tbl-checks). Bartlett's test indicates that some correlations exist in each set. It does not tell me whether all four items measure one thing.
+
+### How many dimensions emerge?
+
+I compared the observed correlation eigenvalues with the 95th percentile from 1,000 random permutations. Shuffling each column separately preserves its response distribution but breaks the relationships among items. I retained consecutive components above the cutoff. This is a component-based check on dimensionality; I used common factor analysis below to examine the items.
+
+```{r}
+set.seed(6500)
+roots <- function(z) eigen(cor(z),symmetric=TRUE,only.values=TRUE)$values
+parallel_roots <- function(z){
+  null <- replicate(1000,roots(as.data.frame(lapply(z,sample))))
+  cutoff <- apply(null,1,quantile,.95)
+  data.frame(Component=seq_along(z),Observed=roots(z),Null95=cutoff,
+             Retain=as.logical(cumprod(roots(z)>cutoff)))
+}
+checks <- lapply(sets,parallel_roots)
+```
+
+```{r}
+#| label: tbl-roots
+#| tbl-cap: "Observed eigenvalues versus random benchmarks"
+tab(do.call(rbind,lapply(names(checks),function(n)
+ data.frame(Scale=n,checks[[n]]))))
+```
+
+```{r}
+#| label: fig-scree
+#| fig-cap: "Observed eigenvalues (black) and random cutoffs (red)"
+#| fig-width: 10
+#| fig-height: 3.6
+par(mfrow=c(1,3),mar=c(4,4,2,1))
+for(n in names(checks)){
+ z <- checks[[n]]
+ matplot(z$Component,cbind(z$Observed,z$Null95),type="b",pch=c(16,1),
+         col=c("black","firebrick"),lty=1:2,xlab="Component",
+         ylab="Eigenvalue",main=n,ylim=c(0,3.6))
+}
+```
+
+Only the first component cleared the random cutoff in each set (@tbl-roots and @fig-scree). For R3 the first eigenvalue was 2.88, accounting for 72% of total item variance. For R6 it was 1.58, about 39%. The second R6 eigenvalue was just over 1 but below the random cutoff. A single retained component does not establish that all four items share a reliable factor.
+
+### Separate one-factor solutions and communalities
+
+```{r}
+#| label: tbl-separate
+#| tbl-cap: "Minimum residual factor loadings, communalities and uniquenesses"
+fits <- lapply(sets[1:2],function(z)
+ psych::fa(z,nfactors=1,fm="minres",rotate="none"))
+tab(do.call(rbind,lapply(names(fits),function(n){
+ f <- fits[[n]]
+ data.frame(Scale=n,Item=rownames(f$loadings),Loading=as.numeric(f$loadings),
+  Communality=f$communality,Uniqueness=f$uniquenesses)
+})))
+```
+
+**R3: Employee proficiency.** In @tbl-separate, all four loadings fall between .72 and .93. The estimated factor accounts for about 52% to 85% of each item's variance. Even the weakest item shares more than half its variance with the factor. This supports convergent validity for the employee scale.
+
+**R6: Operational effectiveness.** The common factor accounts for only about 7% of Q31, 5% of Q33 and 13% of Q34. Q32 has an impossible communality above 1 and negative uniqueness. This is a Heywood case, meaning the solution is inadmissible. I cannot treat Q32 as a perfect indicator or rely on this solution as evidence of convergence.
+
+## Discriminant validity: Do the two scales separate?
+
+I fit all eight items together, specifying two factors to check the separation proposed in the assignment. I used oblimin rotation because staff and operations ratings could be related. This is a diagnostic comparison: the combined second eigenvalue (1.27) did not exceed the parallel-analysis benchmark (1.32).
+
+```{r}
+#| label: tbl-joint
+#| tbl-cap: "Two-factor pattern matrix for all eight items"
+joint <- psych::fa(x,nfactors=2,fm="minres",rotate="oblimin")
+L <- unclass(joint$loadings)
+j <- which.max(colMeans(abs(L[staff,,drop=FALSE])))
+tab(data.frame(Question=items,Item=labels,Staff=L[,j],
+ Operations=L[,3-j],Communality=joint$communality,
+ Uniqueness=joint$uniquenesses))
+```
+
+The employee items load mainly on the same factor (.70 to .89, @tbl-joint). The pattern for operations is less convincing. Q31 and Q33 load more strongly on the staff factor than on their intended factor. Promptness dominates the second factor, while loan simplicity loads only moderately on it. The estimated factor correlation is `r round(joint$Phi[1,2],2)`, but Q32 again has negative uniqueness. The two-factor model does not provide convincing evidence that these are two distinct, well-measured scales.
+
+## Reliability: Are the scores internally consistent?
+
+I calculated Cronbach's alpha separately for each proposed scale. For R6 I use alpha as a diagnostic, since the validity checks already raised concerns.
+
+```{r}
+#| label: tbl-alpha
+#| tbl-cap: "Internal consistency of each four-item scale"
+rel <- lapply(sets[1:2],function(z) psych::alpha(z,check.keys=FALSE))
+tab(do.call(rbind,lapply(names(rel),function(n){
+ a <- rel[[n]]$total
+ data.frame(Scale=n,Alpha=a$raw_alpha,Standardized_alpha=a$std.alpha,
+            Average_correlation=a$average_r)
+})))
+```
+
+```{r}
+#| label: tbl-drop
+#| tbl-cap: "Corrected item-total correlations and alpha if an item is removed"
+tab(do.call(rbind,lapply(names(rel),function(n){
+ a <- rel[[n]]
+ data.frame(Scale=n,Question=names(sets[[n]]),Item_rest=a$item.stats$r.drop,
+            Alpha_without=a$alpha.drop$raw_alpha)
+})))
+```
+
+R3 has good internal consistency (alpha = .866). Removing any item lowers alpha. R6 has weak internal consistency (alpha = .472), and removing any one item leaves alpha below .48 (@tbl-alpha and @tbl-drop). Dropping a question would not fix the operations scale.
+
+## What I would do next
+
+**R3:** I would use the mean of Q3–Q6 as the employee proficiency score. It stays on the original 1–5 scale. I can use it in the R3 one-sample comparison and the R4a comparison by residence.
+
+```{r}
+d$Att_Employee <- rowMeans(d[staff],na.rm=FALSE)
+summary(d$Att_Employee)
+```
+
+**R6:** I would analyze Q31–Q34 individually in R6 and R4c. Averaging them could hide a problem with loan applications behind a strong confidentiality rating. Before building an operations index, I would add more questions about each service area and test the structure again with another sample.
+
+## Course materials
+
+- Case 31: Reliability & factor analysis for R3 & R6, IC M08 assignment instructions.
+- Case 31: Employees Federal Credit Union, Data Analysis Table: Assignment Keys.
+- Cleaned survey: `Case 31 Data_efcu_4.sav`.
+
+# Appendix
+
+- **GitHub Repository:** <https://github.com/Brahhmen55/IBM6500->
+- **Published GitHub Pages Report:** <https://brahhmen55.github.io/IBM6500-/Case31-Reliability-R3-R6/>
