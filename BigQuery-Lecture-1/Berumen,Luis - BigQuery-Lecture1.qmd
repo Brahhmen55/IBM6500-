@@ -1,0 +1,179 @@
+---
+title: "BigQuery SQL Lecture 1"
+author: "Luis Berumen"
+date: today
+format:
+  html:
+    toc: true
+    number-sections: false
+    embed-resources: true
+    code-overflow: wrap
+editor: visual
+output-file: index.html
+---
+
+# 1. SELECT / FROM / LIMIT
+
+I selected the date and event name to see what the data looks like. `LIMIT 20` gives me 20 rows, but I’d need `ORDER BY` to see the most recent events.
+
+``` sql
+SELECT event_date, event_name
+FROM `bigquery-public-data.ga4_obfuscated_sample_ecommerce.events_*`
+LIMIT 20;
+```
+
+![BigQuery results for 1](results/1.jpg){width="100%"}
+
+I saw events like `first_visit`, `session_start` and `page_view` in the 20 rows.
+
+# 2. WHERE filters rows
+
+I used `WHERE` to only show purchases. The same user ID can show up more than once if that person made multiple purchases.
+
+``` sql
+SELECT event_date, event_name, user_pseudo_id
+FROM `bigquery-public-data.ga4_obfuscated_sample_ecommerce.events_*`
+WHERE event_name = 'purchase'
+LIMIT 50;
+```
+
+![BigQuery results for 2](results/2.jpg){width="100%"}
+
+All 50 rows were purchases, and I noticed some user IDs showed up more than once.
+
+# 3. ORDER BY sorts results
+
+## 3a. Most recent purchases
+
+I sorted the purchases by timestamp using `DESC` so I could see the 20 most recent purchase events first.
+
+``` sql
+SELECT event_date, event_timestamp, event_name
+FROM `bigquery-public-data.ga4_obfuscated_sample_ecommerce.events_*`
+WHERE event_name = 'purchase'
+ORDER BY event_timestamp DESC
+LIMIT 20;
+```
+
+![BigQuery results for 3a](results/3a.jpg){width="100%"}
+
+The first purchase in my results was on January 31, 2021.
+
+## 3b. Converting timestamps
+
+I used `TIMESTAMP_MICROS` to turn the timestamp into a date and time I can read. This query includes all event types again.
+
+``` sql
+SELECT TIMESTAMP_MICROS(event_timestamp) AS event_time, event_name
+FROM `bigquery-public-data.ga4_obfuscated_sample_ecommerce.events_*`
+ORDER BY event_timestamp DESC
+LIMIT 10;
+```
+
+![BigQuery results for 3b](results/3b.jpg){width="100%"}
+
+I could see the date, time and UTC time zone for each of the 10 events.
+
+# 4. COUNT, SUM, AVG, MIN, MAX
+
+## 4a. Total events in December
+
+I used `COUNT(*)` to see how many events GA4 recorded in December. One person can trigger several events during a visit.
+
+``` sql
+SELECT COUNT(*) AS event_count
+FROM `bigquery-public-data.ga4_obfuscated_sample_ecommerce.events_*`
+WHERE _TABLE_SUFFIX BETWEEN '20201201' AND '20201231';
+```
+
+![BigQuery results for 4a](results/4a.jpg){width="100%"}
+
+In December 2020, GA4 recorded 1,612,725 events.
+
+## 4b. Purchases in December
+
+I kept the December dates and added the purchase filter. This counts purchase events. If I wanted unique orders, I’d count distinct transaction IDs.
+
+``` sql
+SELECT COUNT(*) AS purchase_events
+FROM `bigquery-public-data.ga4_obfuscated_sample_ecommerce.events_*`
+WHERE event_name = 'purchase'
+  AND _TABLE_SUFFIX BETWEEN '20201201' AND '20201231';
+```
+
+![BigQuery results for 4b](results/4b.jpg){width="100%"}
+
+Out of those events, 2,434 were purchases.
+
+# 5. GROUP BY controls the grain
+
+## 5a. Events by day
+
+I grouped the events by date to see how activity changed throughout December.
+
+``` sql
+SELECT event_date, COUNT(*) AS events
+FROM `bigquery-public-data.ga4_obfuscated_sample_ecommerce.events_*`
+WHERE _TABLE_SUFFIX BETWEEN '20201201' AND '20201231'
+GROUP BY event_date
+ORDER BY event_date;
+```
+
+![BigQuery results for 5a](results/5a.jpg){width="100%"}
+
+I got 31 rows, one for each day. Activity dropped from 69,393 events on December 4 to 42,828 on December 6.
+
+## 5b. Top event types
+
+I grouped by event name and sorted the counts from highest to lowest to see which 15 events happened most often.
+
+``` sql
+SELECT event_name, COUNT(*) AS events
+FROM `bigquery-public-data.ga4_obfuscated_sample_ecommerce.events_*`
+WHERE _TABLE_SUFFIX BETWEEN '20201201' AND '20201231'
+GROUP BY event_name
+ORDER BY events DESC
+LIMIT 15;
+```
+
+![BigQuery results for 5b](results/5b.jpg){width="100%"}
+
+The most common event was `page_view` with 477,520 events, followed by `user_engagement` with 401,428.
+
+# 6. HAVING filters after grouping
+
+I used `WHERE` to select December first. Then I used `HAVING` to keep the event types that showed up at least 50,000 times that month.
+
+``` sql
+SELECT event_name, COUNT(*) AS events
+FROM `bigquery-public-data.ga4_obfuscated_sample_ecommerce.events_*`
+WHERE _TABLE_SUFFIX BETWEEN '20201201' AND '20201231'
+GROUP BY event_name
+HAVING COUNT(*) >= 50000
+ORDER BY events DESC;
+```
+
+![BigQuery results for 6](results/6.jpg){width="100%"}
+
+Seven event types met the cutoff. The last one was `view_promotion` with 69,430 events.
+
+# 7. Wildcard tables and `_TABLE_SUFFIX`
+
+I changed `_TABLE_SUFFIX` to only include December 1 through 7.
+
+``` sql
+SELECT event_date, COUNT(*) AS events
+FROM `bigquery-public-data.ga4_obfuscated_sample_ecommerce.events_*`
+WHERE _TABLE_SUFFIX BETWEEN '20201201' AND '20201207'
+GROUP BY event_date
+ORDER BY event_date;
+```
+
+![BigQuery results for 7](results/7.jpg){width="100%"}
+
+All seven counts matched the first week in section 5a. December 1 had the most events that week with 71,804.
+
+# Appendix
+
+- **GitHub Repository:** <https://github.com/Brahhmen55/IBM6500->
+- **GitHub Pages Report:** <https://brahhmen55.github.io/IBM6500-/BigQuery-Lecture-1/>
