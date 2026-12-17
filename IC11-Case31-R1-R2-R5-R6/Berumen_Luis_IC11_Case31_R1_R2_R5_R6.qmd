@@ -1,0 +1,124 @@
+---
+title: "IC11-2-Case 31 - A Summary of Data Analysis for R1, R2, R5, and R6"
+author: "Luis Berumen"
+date: today
+format:
+  html:
+    toc: true
+    number-sections: true
+    embed-resources: true
+execute:
+  warning: false
+  message: false
+editor: visual
+output-file: index.html
+---
+
+## Data and coding
+
+I used the [Case 31 course data](https://github.com/jaejungca/case31) for Employees Federal Credit Union. Each row represents one member. I used the questionnaire codes, excluded no-answer and no-opinion responses from the affected analyses and retained valid responses on other items.
+
+```{r}
+path <- "Case 31 Data_efcu_Prepped.sav"
+if (!file.exists(path)) path <- file.path(Sys.getenv("USERPROFILE"),"Downloads",path)
+if (!file.exists(path)) {
+  path <- tempfile(fileext=".sav")
+  download.file("https://raw.githubusercontent.com/jaejungca/case31/main/Case%2031%20Data_efcu_Prepped.sav", path, mode="wb",quiet=TRUE)
+}
+raw <- haven::read_sav(path)
+d <- as.data.frame(lapply(raw,as.numeric))
+for (i in c("q7","q8","q37")) d[[i]][!d[[i]] %in% 1:5] <- NA
+for (i in c("q11","q12","q27","q38")) d[[i]][!d[[i]] %in% 1:2] <- NA
+d$q7r <- 6-d$q7
+d$q8r <- 6-d$q8
+d$q37r <- 6-d$q37
+d$q10r <- 5-d$q10
+stopifnot(all(d$q9r == 6-d$q9,na.rm=TRUE))
+emp <- paste0("q",3:6)
+d$staff <- rowMeans(d[emp])
+d$area <- factor(d$q38,1:2,c("HQ","Elsewhere"))
+services <- paste0("q",13:26)
+labels <- c("Regular share","Special subaccounts","Christmas club","IRA",
+"Mastercard","Signature loans","New cars","Late model cars","Older cars",
+"Household goods","Recreational loans","Share collateral","IRA loans","Line of credit")
+tab <- function(x) knitr::kable(x,digits=3,row.names=FALSE)
+pv <- function(p) format.pval(p,digits=3,eps=.001)
+one <- function(x,mu=3){
+  x <- na.omit(x); t <- t.test(x,mu=mu)
+  data.frame(N=length(x),Mean=mean(x),SD=sd(x),Benchmark=mu,
+    t=unname(t$statistic),df=length(x)-1,p=pv(t$p.value),
+    Lower=t$conf.int[1],Upper=t$conf.int[2])
+}
+```
+
+The file contains **`r nrow(d)` members**. I use two-sided tests at 5%. I treat ordered ratings as approximately equally spaced when comparing means. The confidence intervals describe population means, not the range of individual answers.
+
+## R1. Why do members join the credit union?
+
+Q7r measures perceptions of savings rates, not a member’s reason for joining. I tested whether the mean differed from 3 (average). Higher ratings indicate higher savings rates.
+
+```{r}
+table(d$q7r,useNA="ifany")
+tab(one(d$q7r))
+```
+
+Of 118 valid answers, 83 rated savings rates average. The mean is close to 3 and the interval includes 3. I wouldn’t advertise unusually high savings rates on this evidence. I’d ask new members what led them to open an account.
+
+## R2. Why might members borrow elsewhere?
+
+Q29 is unavailable. I used Q8r (higher = higher borrowing rates) and Q30 (higher = stronger agreement that our rates are lower than competitors). For each, the null mean is 3.
+
+```{r}
+tab(cbind(Item=c("Loan rates","Lower than competitors"),
+          rbind(one(d$q8r),one(d$q30))))
+```
+
+The average Q8r rating is `r round(mean(d$q8r,na.rm=TRUE),2)`. Q30 averages `r round(mean(d$q30),2)`. Neither provides clear evidence of a difference from the midpoint. I would compare actual quotes before assuming price was the reason a member borrowed elsewhere.
+
+## R5. How aware are members of the services?
+
+I counted both current or past users (1) and people who knew about the service without using it (2) as aware. Code 3 means unaware.
+
+```{r}
+aware <- do.call(rbind,lapply(services,function(i){
+ x <- na.omit(d[[i]])
+ data.frame(Used=sum(x==1),Aware_unused=sum(x==2),Unaware=sum(x==3),
+            Awareness_pct=100*mean(x<=2),Use_pct=100*mean(x==1))
+}))
+aware$Service <- labels
+aware <- aware[order(-aware$Awareness_pct),c(6,1:5)]
+tab(aware)
+```
+
+```{r}
+#| fig-height: 5
+#| fig-alt: "Awareness and use as percentages of members, by service."
+par(mar=c(4,10,2,1))
+barplot(t(as.matrix(aware[14:1,5:6])),beside=TRUE,horiz=TRUE,
+ names.arg=rev(aware$Service),las=1,cex.names=.68,col=c("#555555","#db2424"),
+ xlim=c(0,100),xlab="Percent of respondents")
+legend("top",legend=c("Aware","Used"),fill=c("#555555","#db2424"),horiz=TRUE,bty="n",inset=c(0,-.12),xpd=TRUE)
+```
+
+`r aware$Service[1]` has the highest awareness. Only `r round(100*mean(d$q13<=2),1)`% recognized the regular share account. I’d check whether members recognize the product under another name. High awareness with low use calls for a different question: does the product meet a current need?
+
+## R6. How effectively is the credit union operated?
+
+```{r}
+for(i in c("q9","q10","q11","q12","q37")){
+ x <- table(d[[i]],useNA="no")
+ print(i); print(cbind(N=x,Valid_percent=round(100*prop.table(x),1)))
+}
+ops <- c("q31","q32","q33","q34","q37r")
+tab(cbind(Item=c("Confidentiality","Promptness","Needs met","Loan simplicity","Overall"),
+          do.call(rbind,lapply(d[ops],one))))
+```
+
+99 members rated statement frequency about right and 29 wanted statements more often. 122 of 128 rated accuracy excellent or good, and 125 found statements understandable. Of the 106 members who answered the confidentiality question, 74 said yes. The 22 nonresponses deserve a separate follow-up.
+
+Q31–Q34 test agreement against neutral, and Q37r compares overall experience with average. `r sum(d$q37r>=4,na.rm=TRUE)` of `r sum(!is.na(d$q37r))` valid overall ratings were good or excellent. I’d review the steps in the loan application first because Q34 has the lowest mean of the four agreement items. These item tests are exploratory.
+
+# Appendix
+
+- **GitHub Repository:** <https://github.com/Brahhmen55/IBM6500->
+- **Published GitHub Pages Report:** <https://brahhmen55.github.io/IBM6500-/IC11-Case31-R1-R2-R5-R6/>
