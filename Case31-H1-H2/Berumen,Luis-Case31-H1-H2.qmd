@@ -1,0 +1,83 @@
+---
+title: "IC-Case 31 - A Summary of Data Analysis for H1-H2"
+author: "Luis Berumen"
+date: today
+format:
+  html:
+    toc: true
+    number-sections: false
+    embed-resources: true
+    code-overflow: wrap
+editor: visual
+output-file: index.html
+---
+
+## Data and coding
+
+I used the instructor's cleaned Case 31 file and excluded no-opinion responses from the relevant comparisons. Both tests use a 5% significance level.
+
+```{r}
+path <- "Case 31 Data_efcu_4.sav"
+if(!file.exists(path)) path <- file.path(Sys.getenv("USERPROFILE"),"Downloads",path)
+if(!file.exists(path)) stop("Save Case 31 Data_efcu_4.sav beside this QMD.")
+raw <- haven::read_sav(path)
+names(raw) <- tolower(names(raw))
+d <- as.data.frame(lapply(raw,as.numeric))
+for(i in c("q7","q8","q37")) d[[i]][!d[[i]] %in% 1:5] <- NA
+for(i in c("q11","q12","q27","q38")) d[[i]][!d[[i]] %in% 1:2] <- NA
+d$q9r <- d$q9_r
+stopifnot(all(d$q9r == 6-d$q9,na.rm=TRUE))
+d$q7r <- 6-d$q7
+d$q8r <- 6-d$q8
+d$q37r <- 6-d$q37
+emp <- paste0("q",3:6)
+ops <- paste0("q",31:34)
+tab <- function(x) knitr::kable(x,digits=3,row.names=FALSE)
+pv <- function(p) format.pval(p,digits=3,eps=.001)
+```
+
+## H1. Does regular share account awareness relate to whether services meet members' needs?
+
+### Descriptive statistics and one-way ANOVA
+
+Members who had used regular share accounts gave the lowest needs rating (3.08), compared with 3.72 for those aware but not using them and 3.63 for those unaware. I used a one-way ANOVA because each member belongs to only one group.
+
+My null hypothesis is that mean Q33 is equal across the three Q13r groups. My alternative is that at least one mean differs. Q13r is categorical here; I don't assume the difference between knowing and using is one unit of awareness.
+
+```{r}
+d$awareness <- factor(4-d$q13,1:3,c("Unaware","Aware but unused","Used"))
+tab(do.call(rbind,lapply(split(d,d$awareness),function(z)
+ data.frame(Group=as.character(z$awareness[1]),N=nrow(z),Mean=mean(z$q33),SD=sd(z$q33)))))
+a <- aov(q33~awareness,d)
+summary(a)
+p1 <- summary(a)[[1]][1,5]
+eta <- summary(a)[[1]][1,2]/sum(summary(a)[[1]][,2])
+if (p1<.05) print(TukeyHSD(a))
+oneway.test(q33~awareness,d)
+boxplot(q33~awareness,d,ylab="Needs met (1-5)",xlab="",col="grey85")
+```
+
+The users differed from both nonuser groups (Tukey-adjusted p = .011 and .017). The two nonuser groups did not differ clearly (p = .782). I would ask users which needs the account leaves unmet. The overall difference was significant (F(2, 125) = 4.63, p = .0115). I `r if(p1<.05) "reject" else "do not reject"` the equal-means hypothesis. The groups account for `r round(100*eta,1)`% of observed variation in needs ratings. I also checked Welch's test because the groups differ in size. Even a significant result wouldn't show that awareness caused a change in satisfaction.
+
+## H2. Do the same members give comparable answers about loan rates and the credit union's price advantage?
+
+### Descriptive statistics and paired t-test
+
+The same members rated both questions, so I compared the two scores within each person. Q8r increases as perceived loan rates rise. Q30 increases as members agree that rates are lower than competitors'. I followed the assigned coding for the paired test and checked direction separately.
+
+```{r}
+z <- na.omit(d[c("q8r","q30")])
+diffs <- z$q8r-z$q30
+tab(data.frame(Item=names(z),Mean=colMeans(z),SD=sapply(z,sd)))
+paired <- t.test(z$q8r,z$q30,paired=TRUE)
+paired
+mean(diffs)/sd(diffs)
+t.test(6-z$q8r,z$q30,paired=TRUE)
+```
+
+The average gap was small. I would compare actual loan quotes before drawing a conclusion about the credit union's pricing. The null difference is zero. Across `r nrow(z)` pairs the assigned mean difference is `r round(mean(diffs),3)` points (p = `r pv(paired$p.value)`). I `r if(paired$p.value<.05) "reject" else "do not reject"` the null. Failure to reject is not proof of equivalence. The sensitivity test gave a different result (p = .020) because it reverses one scale. It is not the assigned comparison. It aligns the direction of favorable responses, but an absolute price rating and a comparison with competitors still ask different questions.
+
+# Appendix
+
+- **GitHub Repository:** <https://github.com/Brahhmen55/IBM6500->
+- **Published GitHub Pages Report:** <https://brahhmen55.github.io/IBM6500-/Case31-H1-H2/>
