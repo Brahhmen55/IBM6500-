@@ -1,0 +1,207 @@
+---
+title: "IC-Case 31- Summary of Data Analysis for R3, R6, and R4"
+author: "Luis Berumen"
+date: today
+format:
+  html:
+    toc: true
+    number-sections: false
+    embed-resources: true
+    code-overflow: wrap
+    toc-depth: 3
+    code-fold: true
+editor: visual
+output-file: index.html
+---
+
+## Data and coding
+
+I analyzed member responses for Employees Federal Credit Union. Each row represents one member. I used the questionnaire codes, excluded missing and no-opinion responses from the affected analyses and retained valid responses on other items.
+
+```{r}
+files <- "Case 31 Data_efcu_4.sav"
+paths <- unlist(lapply(files,function(f) c(f,file.path(Sys.getenv("USERPROFILE"),"Downloads",f))))
+path <- paths[file.exists(paths)][1]
+if(is.na(path)) stop("Place the Case 31 SAV beside this QMD.")
+raw <- haven::read_sav(path)
+names(raw) <- tolower(names(raw))
+d <- as.data.frame(lapply(raw,as.numeric))
+emp <- paste0("q",3:6)
+services <- paste0("q",13:26)
+agree <- paste0("q",31:34)
+stopifnot(all(c(emp,services,agree,"q38","q11") %in% names(d)))
+clean <- function(x,k) {x[!x %in% seq_len(k)] <- NA; x}
+for(i in c(emp,agree)) d[[i]] <- clean(d[[i]],5)
+for(i in services) d[[i]] <- clean(d[[i]],3)
+for(i in c("q11","q38")) d[[i]] <- clean(d[[i]],2)
+d$q12 <- clean(if("q12" %in% names(d)) d$q12 else d$q12rc,2)
+for(i in c("q9","q10","q37")){
+ k <- if(i=="q10") 4 else 5
+ ri <- paste0(i,"r")
+ d[[ri]] <- if(i %in% names(d)) k+1-clean(d[[i]],k) else clean(d[[ri]],k)
+}
+d$staff <- rowMeans(d[emp])
+d$area <- factor(d$q38,1:2,c("HQ","Elsewhere"))
+labels <- c("Regular share","Special subaccounts","Christmas club","IRA",
+"Mastercard","Signature loans","New cars","Late model cars","Older cars",
+"Household goods","Recreational loans","Share collateral","IRA loans","Line of credit")
+tab <- function(x) knitr::kable(x,digits=3,row.names=FALSE)
+pv <- function(p) format.pval(p,digits=3,eps=.001)
+one <- function(x,mu=3){
+  x <- na.omit(x); t <- t.test(x,mu=mu)
+  data.frame(N=length(x),Mean=mean(x),SD=sd(x),Benchmark=mu,
+    t=unname(t$statistic),df=length(x)-1,p=pv(t$p.value),
+    Lower=t$conf.int[1],Upper=t$conf.int[2])
+}
+```
+
+**Data file:** `r basename(path)`. There are `r nrow(d)` members. I used two-sided tests at 5% and treated rating scales as approximately equally spaced. I excluded incomplete responses separately for each test.
+
+## R3. How do members rate employees?
+
+Based on the separate scale assessment, I averaged Q3-Q6 for each member and compared that score with 4 (agree). The four questions use the same five-point scale.
+
+### Descriptive statistics
+
+```{r}
+#| label: tbl-staff
+#| tbl-cap: "Employee proficiency ratings on a five-point scale"
+tab(data.frame(Item=c("Courtesy","Helpfulness","Professionalism","Availability"),
+ Mean=colMeans(d[emp],na.rm=TRUE),SD=sapply(d[emp],sd,na.rm=TRUE)))
+```
+
+As @tbl-staff shows, courtesy and helpfulness were the strongest areas. Even the two lowest ratings were above 4, so the difference is more about what members liked most than a poor rating.
+
+### One-sample t-test
+
+```{r}
+#| label: tbl-stafftest
+#| tbl-cap: "Employee average compared with 4 (agree)"
+tab(one(d$staff,4))
+```
+
+The four-item average in @tbl-stafftest supports that pattern. The mean was `r round(mean(d$staff,na.rm=TRUE),2)` out of 5, significantly above 4 (p \< .001). The difference from 4 was only 0.21 points. I would look into when members have trouble reaching staff before recommending a staffing change.
+
+## R6. How effectively is the credit union operated?
+
+I kept the operations measures separate because their scales and meanings differ. For Q9, 3 means about right. For Q10, 2.5 is halfway between fair and good. For Q31-Q34 and Q37 I used 3 (uncertain or average). Higher scores mean more frequent statements on Q9 and more favorable responses on the other ratings.
+
+### Descriptive statistics and one-sample t-tests
+
+Of 128 members, 99 (77.3%) said the statement frequency was about right and 29 (22.7%) said statements did not come often enough. I'd offer a more frequent option instead of changing the schedule for everyone.
+
+```{r}
+#| label: tbl-ops
+#| tbl-cap: "Operations ratings and comparisons with each scale benchmark"
+ops <- c("q9r","q10r","q31","q32","q33","q34","q37r")
+desc <- c("Statement frequency","Statement accuracy","Confidentiality",
+          "Promptness","Meets needs","Simple loan applications","Overall rating")
+tab(cbind(Item=desc,do.call(rbind,Map(function(i,m) one(d[[i]],m),
+ ops,c(3,2.5,3,3,3,3,3)))))
+```
+
+That minority pulled the average below 3 in @tbl-ops (mean = 2.77, p \< .001). Accuracy averaged 3.47 out of 4, between good and excellent. All four agreement means exceeded 3. Confidentiality scored highest (3.95), while ease of applying for a loan scored lowest (3.46). The overall rating averaged 4.07 out of 5 among 121 responses.
+
+### Frequencies and percentages
+
+```{r}
+#| label: tbl-yesno
+#| tbl-cap: "Statement clarity (Q11) and account confidentiality (Q12), valid responses"
+binary <- c("q11","q12")
+yesno <- function(i){
+ x <- d[[i]]; n <- sum(!is.na(x))
+ data.frame(Item=i,Valid=n,Yes=sum(x==1,na.rm=TRUE),No=sum(x==2,na.rm=TRUE),
+ Missing=sum(is.na(x)),Yes_pct=100*mean(x==1,na.rm=TRUE),
+ No_pct=100*mean(x==2,na.rm=TRUE))
+}
+tab(do.call(rbind,lapply(binary,yesno)))
+```
+
+In @tbl-yesno, 125 of 128 members (97.7%) said statements were understandable. On account confidentiality, 74 of 106 valid responses (69.8%) were yes. The 22 missing responses were not counted as no. I would follow up on the confidentiality concerns and ask what would make loan applications easier.
+
+## R4a. Do employee ratings differ by residence?
+
+### Group means and independent-samples t-test
+
+I compared 57 members living in the headquarters area (HQ) with 71 living elsewhere. I used Welch's independent-samples tests. Differences and 95% confidence intervals are HQ minus elsewhere. I show raw p-values and a Holm adjustment across the eight rating comparisons.
+
+```{r}
+#| label: tbl-hq
+#| tbl-cap: "Employee proficiency by residence"
+vars <- c("staff",ops)
+by_area <- do.call(rbind,lapply(vars,function(i){
+ t <- t.test(d[[i]]~d$area)
+ data.frame(Item=i,HQ=t$estimate[1],Elsewhere=t$estimate[2],
+ Difference=-diff(t$estimate),t=unname(t$statistic),df=unname(t$parameter),
+ Lower=t$conf.int[1],Upper=t$conf.int[2],p=t$p.value)
+}))
+by_area$Holm <- p.adjust(by_area$p,"holm")
+by_area$Item <- c("Staff",desc)
+tab(by_area[1,,drop=FALSE])
+```
+
+In @tbl-hq, members near HQ scored employees 4.28 versus 4.14 elsewhere. The 0.14-point difference was not statistically significant (p = .196). I would keep the same service standards in both areas.
+
+## R4b. Does service awareness differ by residence?
+
+### Cross-tabulations, chi-square and Fisher's exact tests
+
+Everyone knew about the line of credit, but fewer than half of either group knew about regular share accounts. I would focus on which services need more visibility first.
+
+I kept three categories for each service: used, aware but never used, and unaware. The counts below appear in that order. Awareness percentages combine the first two categories. I report Pearson chi-square and use Fisher's exact p-value when an expected count is below five.
+
+```{r}
+#| label: tbl-services
+#| tbl-cap: "Service awareness and use by residence, with tests for all observed categories"
+results <- do.call(rbind,lapply(services,function(i){
+ a <- table(d$area,factor(d[[i]],levels=1:3))
+ x <- a[,colSums(a)>0,drop=FALSE]
+ test <- suppressWarnings(chisq.test(x,correct=FALSE))
+ sparse <- any(test$expected<5)
+ data.frame(Service=labels[match(i,services)],
+ HQ=paste(a[1,],collapse="/"),Other=paste(a[2,],collapse="/"),
+ HQ_pct=100*(1-a[1,3]/sum(a[1,])),Other_pct=100*(1-a[2,3]/sum(a[2,])),
+ X2=unname(test$statistic),df=unname(test$parameter),Pearson_p=test$p.value,
+ Method=if(sparse)"Fisher" else "Pearson",
+ p=if(sparse) fisher.test(x)$p.value else test$p.value)
+}))
+results$Holm <- p.adjust(results$p,"holm")
+tab(results)
+```
+
+None of the 14 services in @tbl-services showed a statistically significant difference by residence, even before adjustment. For example, 40.4% of members near HQ knew about regular share accounts versus 31.0% elsewhere. Both groups had low awareness, so I would explain that service to both groups rather than limit outreach to one area.
+
+## R4c. Do operations ratings differ by residence?
+
+### Group means and independent-samples t-tests
+
+```{r}
+#| label: tbl-resops
+#| tbl-cap: "Operations means and Welch tests by residence"
+tab(by_area[-1,])
+```
+
+The largest rating gap in @tbl-resops was ease of applying for a loan. Members near HQ rated it lower (3.28 versus 3.61). The difference was less convincing after accounting for all eight rating comparisons (unadjusted p = .025; Holm-adjusted p = .199). I would investigate this difference before making changes specific to HQ. None of the other rating differences met the 5% threshold.
+
+### Cross-tabulations, chi-square and Fisher's exact tests
+
+```{r}
+#| label: tbl-binary
+#| tbl-cap: "Yes and no responses by residence with tests of independence"
+compare <- function(i){
+ a <- table(d$area,d[[i]])
+ test <- suppressWarnings(chisq.test(a,correct=FALSE))
+ sparse <- any(test$expected<5)
+ data.frame(Item=i,HQ_yes=a[1,1],HQ_no=a[1,2],Other_yes=a[2,1],Other_no=a[2,2],
+ X2=unname(test$statistic),df=1,Pearson_p=test$p.value,
+ Fisher_p=fisher.test(a)$p.value,Use=if(sparse) "Fisher" else "Pearson")
+}
+tab(do.call(rbind,lapply(binary,compare)))
+```
+
+Near HQ, 55 of 57 members (96.5%) found statements understandable, compared with 70 of 71 (98.6%) elsewhere (@tbl-binary). Only three members answered no, so I used Fisher's exact test for Q11 (p = .585). For Q12, 31 of 49 near HQ (63.3%) and 43 of 57 elsewhere (75.4%) answered yes (Pearson p = .173). Neither test provided clear evidence of a difference by residence.
+
+# Appendix
+
+- **GitHub Repository:** <https://github.com/Brahhmen55/IBM6500->
+- **Published GitHub Pages Report:** <https://brahhmen55.github.io/IBM6500-/Case31-R3-R6-R4/>
