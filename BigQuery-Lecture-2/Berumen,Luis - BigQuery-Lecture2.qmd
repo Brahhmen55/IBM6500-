@@ -1,0 +1,229 @@
+---
+title: "BigQuery SQL Lecture 2"
+author: "Luis Berumen"
+date: today
+format:
+  html:
+    toc: true
+    number-sections: false
+    embed-resources: true
+    code-overflow: wrap
+editor: visual
+output-file: index.html
+---
+
+## 1. Total and new users in November 2020
+
+I used a CTE to group each user's activity together. If I saw a first visit or first open, I counted that user as new. Out of 79,421 users in November, 71,734 were new.
+
+``` sql
+-- 1. Total and new users in November 2020
+WITH UserInfo AS (
+  SELECT user_pseudo_id,
+    MAX(IF(event_name IN ('first_visit', 'first_open'), 1, 0)) AS is_new_user
+  FROM `bigquery-public-data.ga4_obfuscated_sample_ecommerce.events_*`
+  WHERE _TABLE_SUFFIX BETWEEN '20201101' AND '20201130'
+  GROUP BY user_pseudo_id
+)
+SELECT COUNT(*) AS total_users, SUM(is_new_user) AS new_users
+FROM UserInfo;
+```
+
+![BigQuery results for 1](results/1.webp){width="100%"}
+
+## 2A. Extracting page locations
+
+I used UNNEST to pull the page URL from each page view. This let me see when someone viewed a page and which page they visited. I limited the results to 50 rows.
+
+``` sql
+-- 2A. Extracting page locations
+SELECT TIMESTAMP_MICROS(event_timestamp) AS event_time,
+  (SELECT value.string_value FROM UNNEST(event_params)
+  WHERE key = 'page_location' LIMIT 1) AS page_location
+FROM `bigquery-public-data.ga4_obfuscated_sample_ecommerce.events_*`
+WHERE event_name = 'page_view'
+  AND _TABLE_SUFFIX BETWEEN '20201201' AND '20201202'
+LIMIT 50;
+```
+
+![BigQuery results for 2a](results/2a.webp){width="100%"}
+
+## 2B. Item-level analysis of purchases
+
+I separated the items in each purchase and counted how often each item showed up by date. The \$25 gift card came up 28 times on December 10. This counts item rows, so it doesn't tell me how many units were sold.
+
+``` sql
+-- 2B. Item-level analysis of purchases
+SELECT event_date, item.item_name, COUNT(*) AS item_rows
+FROM `bigquery-public-data.ga4_obfuscated_sample_ecommerce.events_*` e,
+UNNEST(e.items) AS item
+WHERE e.event_name = 'purchase'
+  AND _TABLE_SUFFIX BETWEEN '20201201' AND '20201231'
+GROUP BY event_date, item.item_name
+ORDER BY item_rows DESC
+LIMIT 20;
+```
+
+![BigQuery results for 2b](results/2b.webp){width="100%"}
+
+## 3A. Event names seen per day
+
+I used STRING_AGG to put the different event names into one list for each day. DISTINCT keeps an event like page_view from showing up more than once in the same list.
+
+``` sql
+-- 3A. Event names seen per day
+SELECT event_date,
+  STRING_AGG(DISTINCT event_name, ', ' ORDER BY event_name) AS events_seen
+FROM `bigquery-public-data.ga4_obfuscated_sample_ecommerce.events_*`
+WHERE _TABLE_SUFFIX BETWEEN '20201201' AND '20201203'
+GROUP BY event_date
+ORDER BY event_date;
+```
+
+![BigQuery results for 3a](results/3a.webp){width="100%"}
+
+## 3B. Items added to the cart by user
+
+I used ARRAY_AGG to see what each user added to their cart in December. The first user added a navy beanie and a charcoal youth T-shirt. Since I grouped by user, those items could have been added during different visits.
+
+``` sql
+-- 3B. Items added to the cart by user
+SELECT user_pseudo_id,
+  ARRAY_AGG(item_name) AS items_added_to_cart
+FROM `bigquery-public-data.ga4_obfuscated_sample_ecommerce.events_*`,
+UNNEST(items) AS item
+WHERE event_name = 'add_to_cart'
+  AND _TABLE_SUFFIX BETWEEN '20201201' AND '20201231'
+GROUP BY user_pseudo_id
+ORDER BY user_pseudo_id
+LIMIT 10;
+```
+
+![BigQuery results for 3b](results/3b.webp){width="100%"}
+
+## 3C. Cart summary by session
+
+This time I grouped by both the user and the session so I could see what they added during each visit. I kept up to 10 items per session, starting with the highest quantity. After UNNEST, the count is for item rows because one action can add multiple items.
+
+``` sql
+-- 3C. Cart summary by session
+WITH add_to_cart AS (
+  SELECT user_pseudo_id,
+    (SELECT value.int_value FROM UNNEST(event_params)
+    WHERE key = 'ga_session_id') AS session_id,
+    TIMESTAMP_MICROS(event_timestamp) AS event_timestamp,
+    i.item_id, i.item_name, i.quantity, i.price
+  FROM `bigquery-public-data.ga4_obfuscated_sample_ecommerce.events_*`,
+  UNNEST(items) AS i
+  WHERE event_name = 'add_to_cart'
+    AND _TABLE_SUFFIX BETWEEN '20210101' AND '20211231'
+)
+SELECT user_pseudo_id, session_id,
+  COUNT(*) AS total_add_to_cart_events,
+  ARRAY_AGG(
+    STRUCT(item_id, item_name, quantity, price, event_timestamp)
+  ORDER BY quantity DESC, event_timestamp ASC LIMIT 10
+) AS cart_items
+FROM add_to_cart
+WHERE session_id IS NOT NULL
+GROUP BY user_pseudo_id, session_id;
+```
+
+![BigQuery results for 3c](results/3c.webp){width="100%"}
+
+## 4. Daily users and purchases
+
+I used a LEFT JOIN to match users and purchases by date and keep days with no purchases. On December 1, there were 96 distinct transactions and 4,308 users. That comes out to 2.23 transactions per 100 users. One person can make more than one purchase.
+
+``` sql
+-- 4. Daily users and purchases
+WITH daily_users AS (
+  SELECT event_date, COUNT(DISTINCT user_pseudo_id) AS users
+  FROM `bigquery-public-data.ga4_obfuscated_sample_ecommerce.events_*`
+  WHERE _TABLE_SUFFIX BETWEEN '20201201' AND '20201231'
+  GROUP BY event_date
+),
+daily_purchases AS (
+  SELECT event_date,
+    COUNT(DISTINCT
+      (SELECT value.string_value FROM UNNEST(event_params)
+      WHERE key = 'transaction_id')) AS purchases
+  FROM `bigquery-public-data.ga4_obfuscated_sample_ecommerce.events_*`
+  WHERE event_name = 'purchase'
+    AND _TABLE_SUFFIX BETWEEN '20201201' AND '20201231'
+  GROUP BY event_date
+)
+SELECT u.event_date, u.users, IFNULL(p.purchases, 0) AS purchases,
+  ROUND(IFNULL(p.purchases, 0) / NULLIF(u.users, 0) * 100, 2)
+AS conversion_rate_pct
+FROM daily_users u
+LEFT JOIN daily_purchases p ON u.event_date = p.event_date
+ORDER BY u.event_date;
+```
+
+![BigQuery results for 4](results/4.webp){width="100%"}
+
+## 5A. Top three event types per day
+
+I ranked the events separately for each day and used QUALIFY to keep the top three ranks. On December 1, page views came in first with 21,511, followed by user engagement and scrolls.
+
+``` sql
+-- 5A. Top three event types per day
+WITH daily_event_counts AS (
+  SELECT event_date, event_name, COUNT(*) AS events
+  FROM `bigquery-public-data.ga4_obfuscated_sample_ecommerce.events_*`
+  WHERE _TABLE_SUFFIX BETWEEN '20201201' AND '20201207'
+  GROUP BY event_date, event_name
+)
+SELECT event_date, event_name, events,
+  RANK() OVER (PARTITION BY event_date ORDER BY events DESC) AS rnk
+FROM daily_event_counts
+QUALIFY rnk <= 3
+ORDER BY event_date, rnk;
+```
+
+![BigQuery results for 5a](results/5a.webp){width="100%"}
+
+## 5B. Seven-day average of daily purchases
+
+I averaged the purchase events for each day and the six days before it. December 7 was the first day with a full week of data, and the average was about 87.71 purchases per day. Here I counted purchase events instead of distinct transaction IDs like I did in Section 4.
+
+``` sql
+-- 5B. Seven-day average of daily purchases
+WITH daily_purchases AS (
+  SELECT PARSE_DATE('%Y%m%d', event_date) AS dt, COUNT(*) AS purchases
+  FROM `bigquery-public-data.ga4_obfuscated_sample_ecommerce.events_*`
+  WHERE event_name = 'purchase'
+    AND _TABLE_SUFFIX BETWEEN '20201201' AND '20201231'
+  GROUP BY dt
+)
+SELECT dt, purchases,
+  AVG(purchases) OVER (
+  ORDER BY dt ROWS BETWEEN 6 PRECEDING AND CURRENT ROW
+) AS purchases_7d_avg
+FROM daily_purchases
+ORDER BY dt;
+```
+
+![BigQuery results for 5b](results/5b.webp){width="100%"}
+
+## 6. Approximate users by event type
+
+I used APPROX_COUNT_DISTINCT to estimate how many different users triggered each event in December. Page views had the most users at about 104,837. A user can trigger more than one type of event, so I wouldn't add these estimates together.
+
+``` sql
+-- 6. Approximate users by event type
+SELECT event_name, APPROX_COUNT_DISTINCT(user_pseudo_id) AS approx_users
+FROM `bigquery-public-data.ga4_obfuscated_sample_ecommerce.events_*`
+WHERE _TABLE_SUFFIX BETWEEN '20201201' AND '20201231'
+GROUP BY event_name
+ORDER BY approx_users DESC
+LIMIT 15;
+```
+
+![BigQuery results for 6](results/6.webp){width="100%"}
+
+## Appendix
+
+- **GitHub Repository:** <https://github.com/Brahhmen55/IBM6500->
+- **Published GitHub Pages Report:** <https://brahhmen55.github.io/IBM6500-/BigQuery-Lecture-2/>
