@@ -1,0 +1,53 @@
+---
+title: "Common Method Bias"
+author: "Luis Berumen"
+date: today
+format:
+  html:
+    toc: true
+    number-sections: false
+    embed-resources: true
+    code-overflow: wrap
+    toc-depth: 3
+    code-fold: true
+editor: visual
+output-file: index.html
+---
+
+## Why the way we ask matters
+
+Suppose a sales rep answers two questions in the same survey: “How useful is Salesforce?” and “How often do you update your opportunities?” A rep who wants to make a good impression might give high ratings to both. The responses could make usefulness and adoption look more closely related than they really are.
+
+Podsakoff, MacKenzie, and Podsakoff (2012) explain how the way researchers collect information can influence the results. **Common method variance** is variation that measures share because of how we collected them. **Common method bias** is the distortion that can result when we interpret those measures or their relationships. A shared method can strengthen or weaken an observed relationship.
+
+## Where bias can come from
+
+| Source | Example | What I’d change |
+|:-----------------------|:-----------------------|:-----------------------|
+| Respondent | A rep worries about how a manager will interpret a low rating. | Explain who can see individual responses and how the team will report them. |
+| Wording | “Salesforce is easy to use and saves me time” asks about two different things. | Ask separate questions about ease of use and time savings. |
+| Question order | Listing problems with Salesforce first may influence the overall rating. | Ask for an overall rating before naming specific problems. |
+| Recall and effort | A long survey asks reps to remember every update from the past year. | Use a shorter time frame and check recorded activity when possible. |
+
+## How I’d apply this to our CVRx proposal
+
+For AO1, I proposed measuring adoption through Salesforce records. For AO2, our group planned to ask reps about their experience using the system. I’d use the survey to understand what reps think and the records to check what they documented.
+
+For example, I’d compare a rep’s rating of how useful Salesforce is with the percentage of opportunities they updated on time. I’d define the deadline and which opportunities count before calculating that percentage. If a rep had no eligible opportunities, I wouldn’t give them a zero.
+
+Using separate sources reduces the chance that one person’s response style drives both measures. It still leaves room for error. A rep might contact a customer but forget to log the call. The record tells me about documentation, not everything that happened with that customer.
+
+## What I’d check during analysis
+
+A **marker variable** is a measure that should be unrelated to the main topic but may share the same response patterns. A **method factor** models variation that several items share because of how they were measured. Both approaches require a reason to believe they capture the bias in question.
+
+I wouldn’t rely on a single test to rule out bias. My first step would be to identify what might affect a response and address it while designing the survey. Then I’d explain what limitations remain when reporting the results.
+
+## Reference
+
+Podsakoff, P. M., MacKenzie, S. B., & Podsakoff, N. P. (2012). Sources of method bias in social science research and recommendations on how to control it. *Annual Review of Psychology, 63*, 539–569. <https://doi.org/10.1146/annurev-psych-120710-100452>
+
+# Appendix
+
+- **GitHub Repository:** <https://github.com/Brahhmen55/IBM6500->
+- **Published GitHub Pages Report:** <https://brahhmen55.github.io/IBM6500-/M12-Notes/>
